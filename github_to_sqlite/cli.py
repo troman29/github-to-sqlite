@@ -737,7 +737,22 @@ def webhook(db_path, event, payload):
     utils.save_repo(db, repo)
     # Удаление приходит тем же событием: зеркало обязано терять то, чего в GitHub больше нет.
     deleted = data.get("action") == "deleted"
-    if event == "issues" and data.get("issue"):
+    if event == "issues" and data.get("action") == "transferred":
+        from github_to_sqlite.transfers import address, record_transfer, resolve_issue_address
+
+        changes = data["changes"]
+        target_repo, target_issue = changes["new_repository"], changes["new_issue"]
+        target = address(target_repo, target_issue)
+        current, _ = resolve_issue_address(db.conn, *target)
+        if target == current:
+            utils.save_repo(db, target_repo)
+            if not db["issues"].exists() or not list(db["issues"].rows_where(
+                "id = ? and repo = ? and number = ?",
+                [target_issue["id"], target_repo["id"], target_issue["number"]], limit=1,
+            )):
+                utils.save_issues(db, [target_issue], target_repo)
+        record_transfer(db.conn, data)
+    elif event == "issues" and data.get("issue"):
         if deleted:
             db["issues"].delete_where("id = ?", [data["issue"]["id"]])
         else:

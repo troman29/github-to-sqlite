@@ -23,13 +23,13 @@ class MirrorQueryTests(unittest.TestCase):
             connection.executescript("""
                 create table repos (id integer, full_name text);
                 create table issues (id integer, repo integer, number integer, title text,
-                                     body text, state text, updated_at text, pull_request text);
+                                     body text, state text, updated_at text, type text);
                 create table users (id integer, login text);
                 create table pull_requests (repo integer, number integer, title text, user integer, head text);
                 insert into users values (2, 'developer');
                 insert into pull_requests values (1, 43, 'Existing PR', 2, 'abc');
                 insert into repos values (1, 'windbit/issues');
-                insert into issues values (42, 1, 42, 'Existing task', 'Body', 'open', '2026-11-29', null);
+                insert into issues values (42, 1, 42, 'Existing task', 'Body', 'open', '2026-11-29', 'issue');
             """)
 
     def test_http_requires_token_and_returns_existing_issue_without_writes(self):
