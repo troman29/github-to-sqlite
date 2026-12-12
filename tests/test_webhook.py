@@ -58,6 +58,31 @@ def test_issue_event_is_saved_without_the_api(tmp_path):
     assert db["repos"].get(REPO["id"])["full_name"] == "windbit/issues"
 
 
+def test_transfer_keeps_old_addresses_after_following_a_second_transfer(tmp_path):
+    from github_to_sqlite.query import read_issue
+
+    middle = {**REPO, "id": 101, "full_name": "windbit/middle", "name": "middle"}
+    target = {**REPO, "id": 102, "full_name": "windbit/target", "name": "target"}
+    original = issue()
+    second = {**issue(9), "id": original["id"]}
+    final = issue(11)
+    first_move = {"action": "transferred", "repository": REPO, "issue": original,
+                  "changes": {"new_repository": middle, "new_issue": second}}
+    second_move = {"action": "transferred", "repository": middle, "issue": second,
+                   "changes": {"new_repository": target, "new_issue": final}}
+    for payload in ({"action": "opened", "repository": REPO, "issue": original}, first_move,
+                    second_move, first_move):
+        result, _ = run(tmp_path, "issues", payload)
+        assert result.exit_code == 0, repr(result.exception)
+
+    for repository, number in [(REPO["full_name"], 5), (middle["full_name"], 9), (target["full_name"], 11)]:
+        result = read_issue(tmp_path / "github.db", tmp_path / "receipt.json", repository, number)
+        assert result["items"][0]["id"] == final["id"]
+        assert result["current"] == {"repo": target["full_name"], "number": 11}
+        assert result["aliases"] == [{"repo": "windbit/issues", "number": 5},
+                                     {"repo": "windbit/middle", "number": 9}]
+
+
 def test_second_delivery_updates_the_same_row(tmp_path):
     db_path = str(tmp_path / "github.db")
     for payload in (

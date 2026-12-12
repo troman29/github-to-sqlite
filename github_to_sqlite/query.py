@@ -5,6 +5,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote
 
+from github_to_sqlite.transfers import resolve_issue_address
+
 FRESHNESS_SECONDS = 7200
 MAX_STATE_BYTES = 1024 * 1024
 MAX_BODY_CHARS = 16000
@@ -17,16 +19,21 @@ def read_issue(database: Path, state_path: Path, repository: str, number: int) -
     try:
         with sqlite3.connect(f"file:{quote(str(database.resolve()))}?mode=ro", uri=True, timeout=0.1) as connection:
             connection.row_factory = sqlite3.Row
+            connection.execute("begin")
+            current, aliases = resolve_issue_address(connection, repository, number)
             rows = connection.execute(
                 "select i.id, i.number, i.title, substr(i.body, 1, ?) as body, "
                 "i.state, i.updated_at, r.full_name as repository "
                 "from issues i join repos r on r.id = i.repo "
-                "where r.full_name = ? and i.number = ? and i.pull_request is null limit 1",
-                (MAX_BODY_CHARS, repository, number),
+                "where r.full_name = ? collate nocase and i.number = ? and i.type = 'issue' limit 1",
+                (MAX_BODY_CHARS, *current),
             ).fetchall()
     except sqlite3.OperationalError:
         return {"availability": "unavailable", "reason": "mirror-unavailable", "freshness": freshness}
-    return {"availability": "available", "items": [dict(row) for row in rows], "freshness": freshness}
+    response = {"availability": "available", "items": [dict(row) for row in rows], "freshness": freshness}
+    if aliases:
+        response.update(current={"repo": current[0], "number": current[1]}, aliases=aliases)
+    return response
 
 
 def read_pull_request(database: Path, state_path: Path, repository: str, number: int) -> dict:
