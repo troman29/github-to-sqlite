@@ -8,10 +8,11 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from github_to_sqlite.query import read_issue
+from github_to_sqlite.query import read_issue, read_pull_request
 
 MAX_REQUEST_TARGET = 2048
-ISSUE_ROUTE = re.compile(r"^/issues/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/([1-9][0-9]{0,9})$")
+REFERENCE_ROUTE = re.compile(r"^/(issues|pulls)/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/([1-9][0-9]{0,9})$")
+READ_REFERENCE = {"issues": read_issue, "pulls": read_pull_request}
 LOGGER = logging.getLogger(__name__)
 
 
@@ -38,14 +39,14 @@ class MirrorHandler(BaseHTTPRequestHandler):
             self.respond(414, {"error": "request-too-large"})
             return
         target = urlsplit(self.path)
-        match = ISSUE_ROUTE.fullmatch(target.path)
+        match = REFERENCE_ROUTE.fullmatch(target.path)
         if not match or target.query or target.fragment:
             self.respond(404, {"error": "not-found"})
             return
-        owner, repository, number = match.groups()
+        kind, owner, repository, number = match.groups()
         config = self.server.configuration
         try:
-            response = read_issue(config["database"], config["state"], f"{owner}/{repository}", int(number))
+            response = READ_REFERENCE[kind](config["database"], config["state"], f"{owner}/{repository}", int(number))
         except (sqlite3.Error, OSError, ValueError):
             LOGGER.exception("Mirror query failed")
             self.respond(503, {"error": "mirror-unavailable"})
