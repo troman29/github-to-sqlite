@@ -24,6 +24,10 @@ class MirrorQueryTests(unittest.TestCase):
                 create table repos (id integer, full_name text);
                 create table issues (id integer, repo integer, number integer, title text,
                                      body text, state text, updated_at text, pull_request text);
+                create table users (id integer, login text);
+                create table pull_requests (repo integer, number integer, title text, user integer, head text);
+                insert into users values (2, 'developer');
+                insert into pull_requests values (1, 43, 'Existing PR', 2, 'abc');
                 insert into repos values (1, 'windbit/issues');
                 insert into issues values (42, 1, 42, 'Existing task', 'Body', 'open', '2026-11-29', null);
             """)
@@ -45,6 +49,13 @@ class MirrorQueryTests(unittest.TestCase):
             accepted = connection.getresponse()
             self.assertEqual(accepted.status, 200)
             self.assertEqual(json.loads(accepted.read())["items"][0]["number"], 42)
+            connection.request("GET", "/pulls/windbit/issues/43", headers={"Authorization": "Bearer " + token.decode()})
+            mirror_pr = connection.getresponse()
+            self.assertEqual(mirror_pr.status, 200)
+            self.assertEqual(json.loads(mirror_pr.read())["items"], [{
+                "number": 43, "title": "Existing PR", "author": "developer", "head_sha": "abc",
+                "repository": "windbit/issues",
+            }])
             self.assertEqual(self.database.read_bytes(), original)
         finally:
             connection.close()

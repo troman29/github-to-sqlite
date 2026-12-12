@@ -29,6 +29,22 @@ def read_issue(database: Path, state_path: Path, repository: str, number: int) -
     return {"availability": "available", "items": [dict(row) for row in rows], "freshness": freshness}
 
 
+def read_pull_request(database: Path, state_path: Path, repository: str, number: int) -> dict:
+    freshness = read_freshness(state_path)
+    try:
+        with sqlite3.connect(f"file:{quote(str(database.resolve()))}?mode=ro", uri=True, timeout=0.1) as connection:
+            connection.row_factory = sqlite3.Row
+            rows = connection.execute(
+                "select p.number, p.title, u.login as author, p.head as head_sha, "
+                "r.full_name as repository from pull_requests p join repos r on r.id = p.repo "
+                "join users u on u.id = p.user where r.full_name = ? and p.number = ? limit 1",
+                (repository, number),
+            ).fetchall()
+    except sqlite3.OperationalError:
+        return {"availability": "unavailable", "reason": "mirror-unavailable", "freshness": freshness}
+    return {"availability": "available", "items": [dict(row) for row in rows], "freshness": freshness}
+
+
 def read_freshness(path: Path) -> dict:
     try:
         with path.open("rb") as stream:
