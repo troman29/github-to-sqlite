@@ -1,6 +1,7 @@
 """Bounded read-only GitHub mirror queries; the importer owns all writes."""
 import json
 import sqlite3
+from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote
@@ -12,13 +13,18 @@ MAX_STATE_BYTES = 1024 * 1024
 MAX_BODY_CHARS = 16000
 
 
+def open_reader(database: Path) -> sqlite3.Connection:
+    connection = sqlite3.connect(f"file:{quote(str(database.resolve()))}?mode=ro", uri=True, timeout=0.1)
+    connection.row_factory = sqlite3.Row
+    return connection
+
+
 def read_issue(database: Path, state_path: Path, repository: str, number: int) -> dict:
     if number < 1 or len(repository.split("/")) != 2:
         raise ValueError("Invalid issue reference")
     freshness = read_freshness(state_path)
     try:
-        with sqlite3.connect(f"file:{quote(str(database.resolve()))}?mode=ro", uri=True, timeout=0.1) as connection:
-            connection.row_factory = sqlite3.Row
+        with closing(open_reader(database)) as connection:
             connection.execute("begin")
             current, aliases = resolve_issue_address(connection, repository, number)
             rows = connection.execute(
@@ -39,8 +45,7 @@ def read_issue(database: Path, state_path: Path, repository: str, number: int) -
 def read_pull_request(database: Path, state_path: Path, repository: str, number: int) -> dict:
     freshness = read_freshness(state_path)
     try:
-        with sqlite3.connect(f"file:{quote(str(database.resolve()))}?mode=ro", uri=True, timeout=0.1) as connection:
-            connection.row_factory = sqlite3.Row
+        with closing(open_reader(database)) as connection:
             rows = connection.execute(
                 "select p.number, p.title, u.login as author, p.head as head_sha, "
                 "r.full_name as repository from pull_requests p join repos r on r.id = p.repo "
